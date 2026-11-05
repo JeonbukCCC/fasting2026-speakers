@@ -53,7 +53,7 @@
   label.field { display: block; margin-bottom: 14px; }
   label.field > span { display: block; font-size: 14px; font-weight: 700; margin-bottom: 6px; }
   label.field small { font-weight: 400; color: var(--muted); }
-  input[type=text], input[type=tel], textarea { width: 100%; font: inherit; font-size: 16px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); }
+  input[type=text], input[type=tel], input[type=number], textarea { width: 100%; font: inherit; font-size: 16px; padding: 11px 12px; border: 1px solid var(--line); border-radius: 10px; background: #fff; color: var(--ink); }
   textarea { resize: vertical; }
   input:focus, textarea:focus { outline: 2px solid var(--brand-2); outline-offset: 1px; }
   .choices { display: grid; gap: 8px; margin-bottom: 14px; }
@@ -64,6 +64,10 @@
   .choice:has(input:checked) { border-color: var(--brand-2); background: var(--brand-soft); box-shadow: inset 0 0 0 1px var(--brand-2); }
   .choice .t { font-weight: 700; }
   .choice .s { display: block; font-size: 13px; color: var(--muted); }
+  .choice:has(input:disabled) { opacity: .5; cursor: not-allowed; background: #f4f4f8; }
+  .choice .left { display: block; font-size: 13px; font-weight: 700; color: var(--brand-2); }
+  .choice .left.full { color: var(--warn); }
+  input.cap { width: 110px; }
   .sub { display: block; font-size: 14px; font-weight: 700; margin: 0 0 6px; }
   .hidden { display: none !important; }
   .btn { display: block; width: 100%; border: 0; border-radius: 14px; padding: 16px; font: inherit; font-size: 17px; font-weight: 800; background: linear-gradient(135deg, var(--brand), var(--brand-2)); color: #fff; cursor: pointer; box-shadow: 0 8px 20px rgba(58,43,140,.25); }
@@ -133,8 +137,9 @@
         <dt>대상</dt><dd>전북 CCC 간사</dd>
         <dt>신청 기간</dt><dd>11월 1일(일) – 27일(금)</dd>
         <dt>수련회</dt><dd>12월 28일(월) – 30일(수) · 청정인성수련원</dd>
-        <dt>강의 형태</dt><dd>단강 · 단강+단강 · 연강</dd>
-        <dt>정원</dt><dd>강의마다 20명</dd>
+        <dt>특강 시간</dt><dd>12월 28일(월) · 29일(화) 16:00–17:00</dd>
+        <dt>강의 형태</dt><dd>단강 (선착순 4명: 28일 2명 · 29일 2명) · 단강+단강 · 연강</dd>
+        <dt>정원</dt><dd>회차당 최대 20명 (더 적게 정할 수 있어요)</dd>
       </dl>
     </div>
 
@@ -217,7 +222,11 @@
     <div class="card">
       <h2>신청 현황</h2>
       <div class="total"><b id="total">0</b><span>개 강의</span></div>
-      <p class="note" style="margin:8px 0 0" id="typeCount">강의마다 정원 20명</p>
+      <p class="note" style="margin:8px 0 0" id="typeCount">회차당 정원 최대 20명</p>
+    </div>
+    <div class="card">
+      <h2>형태별 강사 모집</h2>
+      <dl class="info" id="recruitInfo"></dl>
     </div>
     <div class="dist-grid" id="distGrid" style="margin-bottom:14px"></div>
     <div class="card">
@@ -239,12 +248,22 @@ const OPEN_AT = new Date('2026-11-01T00:00:00+09:00');
 const CLOSE_AT = new Date('2026-11-28T00:00:00+09:00'); // 11월 27일 자정까지
 const DISTRICTS = ['전주', '군산', '익산'];
 const DIST_COLOR = { 전주: 'var(--jeonju)', 군산: 'var(--gunsan)', 익산: 'var(--iksan)' };
-const MODES = { 단강: '한 번 진행하는 강의', '단강+단강': '똑같은 강의를 두 번 진행', 연강: '이어서 두 번 진행하는 강의' };
+// 강의 형태 선택지: 단강은 날짜별 선착순 2명, 단강+단강·연강은 제한 없음
+const SLOTS = [
+  { v: '28일', mode: '단강', day: '28일', t: '단강 · 12월 28일(월)', s: '하루 한 번 진행하는 강의', limit: 2 },
+  { v: '29일', mode: '단강', day: '29일', t: '단강 · 12월 29일(화)', s: '하루 한 번 진행하는 강의', limit: 2 },
+  { v: '단강+단강', mode: '단강+단강', day: '', t: '단강+단강', s: '같은 강의를 28일·29일에 한 번씩 (회차마다 다른 학생)' },
+  { v: '연강', mode: '연강', day: '', t: '연강', s: '같은 학생이 28일·29일 이틀 연속으로 듣는 강의' },
+];
+const TARGETS = ['전체', '순장만', '순원·예비 순장만'];
+const slotOf = (mode, day) => SLOTS.find(x => x.mode === mode && x.day === (mode === '단강' ? day : '')) || null;
+const slotText = l => { const x = slotOf(l.mode, l.day); return x ? x.t : l.mode; };
 const DEMO = !API_URL;
 const PREVIEW = new URLSearchParams(location.search).has('preview'); // 로컬 확인용: 신청 기간과 상관없이 폼 열기
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let staffState = 'before'; // 신청 기간 상태
+let recruit = null; // 형태별 강사 모집 현황 (서버)
 
 /* ---------- 공통 입력 칸 ---------- */
 const radios = (name, items, cls = '') => items.map(([v, t, s]) =>
@@ -258,7 +277,10 @@ document.querySelectorAll('[data-lecture-fields]').forEach(el => {
     <label class="field"><span>제목 <small>가제목도 괜찮아요</small></span><input type="text" name="title" maxlength="100" placeholder="선택특강 제목"></label>
     <label class="field"><span>강의 설명 <small>선택 · 어떤 내용인지 두세 줄로 간단히</small></span><textarea name="desc" rows="3" maxlength="300" placeholder="예: 금식의 성경적 의미와 실제 방법을 함께 나눕니다."></textarea></label>
     <span class="sub">강의 형태</span>
-    <div class="choices">${radios('mode', Object.entries(MODES).map(([k, v]) => [k, `<span class="t">${k}</span>`, v]))}</div>`;
+    <div class="choices" data-slots>${radios('slot', SLOTS.map(x => [x.v, `<span class="t">${x.t}</span>`, x.s + (x.limit ? '<span class="left"></span>' : '')]))}</div>
+    <span class="sub">대상</span>
+    <div class="choices three">${radios('target', TARGETS.map(t => [t, `<span class="t">${t}</span>`])).replace('value="전체"', 'value="전체" checked')}</div>
+    <label class="field" style="margin:0"><span>정원 <small>회차당 최대 20명 · 더 적게 정해도 돼요</small></span><input class="cap" type="number" name="capacity" min="1" max="20" value="20" inputmode="numeric"></label>`;
 });
 document.querySelectorAll('[data-prep-fields]').forEach(el => {
   const yn = name => radios(name, [['있음', '<span class="t">있음</span>'], ['없음', '<span class="t">없음</span>']]);
@@ -323,16 +345,43 @@ function updateApply() {
 
 function formData(f) {
   const v = n => (f.elements[n] && f.elements[n].value || '').trim();
+  const slot = SLOTS.find(x => x.v === v('slot'));
   return {
-    district: v('district'), name: v('name'), phone: v('phone'), title: v('title'), desc: v('desc'), mode: v('mode'), ppt: v('ppt'), handout: v('handout'), help: v('help'),
+    district: v('district'), name: v('name'), phone: v('phone'), title: v('title'), desc: v('desc'),
+    mode: slot ? slot.mode : '', day: slot ? slot.day : '', target: v('target'), capacity: v('capacity'),
+    ppt: v('ppt'), handout: v('handout'), help: v('help'),
   };
+}
+
+// 단강 날짜별 남은 자리 표시 · 다 차면 선택 막기 (own: 수정 중인 내 강의는 자리를 가진 것으로 봄)
+function renderSlots(f, own) {
+  SLOTS.filter(x => x.limit).forEach(x => {
+    const input = f.querySelector(`input[name=slot][value="${x.v}"]`);
+    const left = input.closest('label').querySelector('.left');
+    if (!recruit) { left.textContent = ''; input.disabled = false; return; }
+    const mine = own && own.mode === x.mode && own.day === x.day ? 1 : 0;
+    const remain = Math.max(x.limit - recruit.단강.days[x.day].taken + mine, 0);
+    left.textContent = remain > 0 ? `선착순 남은 자리 ${remain}/${x.limit}` : `마감 (${x.limit}/${x.limit})`;
+    left.classList.toggle('full', remain === 0);
+    input.disabled = remain === 0;
+    if (input.disabled) input.checked = false;
+  });
+}
+
+async function refreshRecruit() {
+  if (DEMO) return;
+  const s = await apiGet({ action: 'status' }).catch(() => null);
+  if (s && s.ok && s.recruit) { recruit = s.recruit; renderSlots($('#applyForm')); }
 }
 
 const phoneOk = p => /^\d{9,11}$/.test(p.replace(/\D/g, ''));
 
 function checkLecture(d) {
+  const cap = Number(d.capacity);
   return !d.title ? '강의 제목을 입력해 주세요.'
-    : !d.mode ? '강의 형태(단강 · 단강+단강 · 연강)를 선택해 주세요.'
+    : !d.mode ? '강의 형태를 선택해 주세요.'
+    : !d.target ? '대상을 선택해 주세요.'
+    : !(Number.isInteger(cap) && cap >= 1 && cap <= 20) ? '정원은 1명부터 20명까지 정할 수 있어요.'
     : !d.ppt ? 'PPT가 있는지 선택해 주세요.'
     : !d.handout ? '강의안이 있는지 선택해 주세요.' : '';
 }
@@ -362,12 +411,12 @@ $('#applyForm').addEventListener('submit', async e => {
   if (err) return showMsg(f, err);
 
   const r = await busy(f.querySelector('button[type=submit]'), '신청 중…', () => DEMO ? { ok: true, updated: false } : apiPost(d));
-  if (!r.ok) return showMsg(f, r.error || '신청 중 문제가 생겼습니다.');
+  if (!r.ok) { refreshRecruit(); return showMsg(f, r.error || '신청 중 문제가 생겼습니다.'); }
   showMsg(f, '');
   $('#doneTitle').textContent = r.updated ? '신청 내용이 수정되었습니다' : '신청이 완료되었습니다';
   $('#doneList').innerHTML = [
     ['지구', d.district], ['이름', d.name], ['연락처', d.phone],
-    ['제목', d.title], ['설명', d.desc || '없음'], ['형태', d.mode], ['정원', '20명'], ['PPT', d.ppt], ['강의안', d.handout], ['도움 필요', d.help || '없음'],
+    ['제목', d.title], ['설명', d.desc || '없음'], ['형태', slotText(d)], ['대상', d.target], ['정원', d.capacity + '명'], ['PPT', d.ppt], ['강의안', d.handout], ['도움 필요', d.help || '없음'],
   ].map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('');
   f.classList.add('hidden');
   $('#doneCard').classList.remove('hidden');
@@ -377,7 +426,10 @@ $('#applyForm').addEventListener('submit', async e => {
 $('#againBtn').addEventListener('click', () => {
   const f = $('#applyForm');
   ['title', 'desc', 'help'].forEach(n => f.elements[n].value = '');
-  f.querySelectorAll('input[name=mode], input[name=ppt], input[name=handout]').forEach(i => i.checked = false);
+  f.querySelectorAll('input[name=slot], input[name=ppt], input[name=handout]').forEach(i => i.checked = false);
+  f.querySelector('input[name=target][value="전체"]').checked = true;
+  f.elements.capacity.value = 20;
+  refreshRecruit();
   $('#doneCard').classList.add('hidden');
   f.classList.remove('hidden');
   f.elements.title.focus();
@@ -394,7 +446,7 @@ $('#findForm').addEventListener('submit', async e => {
   $('#editForm').classList.add('hidden');
   $('#mineLock').classList.add('hidden');
   const r = await busy(f.querySelector('button[type=submit]'), '찾는 중…', () => DEMO
-    ? { ok: true, lectures: [{ row: 2, district: '전주', title: '(가제목) 금식과 기도', mode: '단강+단강', ppt: '없음', handout: '있음', help: '' }] }
+    ? { ok: true, lectures: [{ row: 2, district: '전주', title: '(가제목) 금식과 기도', mode: '단강+단강', day: '', target: '전체', capacity: 20, ppt: '없음', handout: '있음', help: '' }] }
     : apiPost({ action: 'mine', name: d.name, phone: d.phone }));
   if (!r.ok) return showMsg(f, r.error || '조회 중 문제가 생겼습니다.');
   if (!r.lectures.length) { $('#mineCard').classList.add('hidden'); return showMsg(f, '신청 내역이 없습니다. 이름과 연락처를 확인해 주세요.'); }
@@ -406,7 +458,7 @@ $('#findForm').addEventListener('submit', async e => {
 function renderMine(selectedRow) {
   $('#mineList').innerHTML = mine.lectures.map(l => `
     <label class="choice"><input type="radio" name="pick" value="${l.row}"${l.row === selectedRow ? ' checked' : ''}>
-      <span><span class="t">${esc(l.title)}</span><span class="s">${esc(l.district)} · ${esc(l.mode)}</span></span></label>`).join('');
+      <span><span class="t">${esc(l.title)}</span><span class="s">${esc(l.district)} · ${esc(slotText(l))}</span></span></label>`).join('');
   $('#mineCard').classList.remove('hidden');
   if (mine.lectures.length === 1 && !selectedRow) $('#mineList input').click();
 }
@@ -423,7 +475,12 @@ $('#mineList').addEventListener('change', e => {
   f.elements.title.value = l.title;
   f.elements.desc.value = l.desc || '';
   f.elements.help.value = l.help || '';
-  ['mode', 'ppt', 'handout'].forEach(n => f.querySelectorAll(`input[name=${n}]`).forEach(i => i.checked = i.value === l[n]));
+  f.elements.capacity.value = l.capacity || 20;
+  renderSlots(f, l);
+  const slot = slotOf(l.mode, l.day);
+  f.querySelectorAll('input[name=slot]').forEach(i => i.checked = !!slot && i.value === slot.v);
+  f.querySelectorAll('input[name=target]').forEach(i => i.checked = i.value === (l.target || '전체'));
+  ['ppt', 'handout'].forEach(n => f.querySelectorAll(`input[name=${n}]`).forEach(i => i.checked = i.value === l[n]));
   showMsg(f, ''); $('#editOk').classList.add('hidden');
 });
 
@@ -433,12 +490,13 @@ $('#editForm').addEventListener('submit', async e => {
   const err = checkLecture(d);
   if (err) return showMsg(f, err);
   const row = Number(($('#mineList input:checked') || {}).value);
-  const body = { action: 'edit', row, name: mine.name, phone: mine.phone, title: d.title, desc: d.desc, mode: d.mode, ppt: d.ppt, handout: d.handout, help: d.help };
+  const body = { action: 'edit', row, name: mine.name, phone: mine.phone, title: d.title, desc: d.desc, mode: d.mode, day: d.day, target: d.target, capacity: d.capacity, ppt: d.ppt, handout: d.handout, help: d.help };
   const r = await busy(f.querySelector('button[type=submit]'), '저장 중…', () => DEMO ? { ok: true } : apiPost(body));
-  if (!r.ok) return showMsg(f, r.error || '수정 중 문제가 생겼습니다.');
+  if (!r.ok) { refreshRecruit(); return showMsg(f, r.error || '수정 중 문제가 생겼습니다.'); }
   showMsg(f, '');
-  Object.assign(mine.lectures.find(x => x.row === row), { title: d.title, desc: d.desc, mode: d.mode, ppt: d.ppt, handout: d.handout, help: d.help });
+  Object.assign(mine.lectures.find(x => x.row === row), { title: d.title, desc: d.desc, mode: d.mode, day: d.day, target: d.target, capacity: d.capacity, ppt: d.ppt, handout: d.handout, help: d.help });
   renderMine(row);
+  refreshRecruit();
   const ok = $('#editOk');
   ok.textContent = '수정했습니다: ' + d.title; ok.classList.remove('hidden');
 });
@@ -451,10 +509,20 @@ async function loadStatus() {
   } catch (_) { return; }
   if (!s.ok) return;
   $('#total').textContent = s.total;
+  if (s.recruit) {
+    recruit = s.recruit;
+    renderSlots($('#applyForm'));
+    const one = recruit.단강, days = one.days;
+    $('#recruitInfo').innerHTML = [
+      ['단강', `${one.taken}/${one.limit}명 (12월 28일 ${days['28일'].taken}/2 · 29일 ${days['29일'].taken}/2)`],
+      ['단강+단강', `${recruit['단강+단강'].taken}명`],
+      ['연강', `${recruit.연강.taken}명`],
+    ].map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  }
   $('#distGrid').innerHTML = DISTRICTS.map(d =>
     `<div class="dist" style="background:${DIST_COLOR[d]}"><div class="l">${d}</div><div class="n">${s.districts[d] || 0}<small>개</small></div></div>`).join('');
   $('#lecList').innerHTML = s.lectures.map(l =>
-    `<li><span class="ttl">${esc(l.title)}</span><span class="pill d">${esc(l.district)}</span><span class="pill">${esc(l.mode)}</span></li>`).join('');
+    `<li><span class="ttl">${esc(l.title)}</span>${l.target && l.target !== '전체' ? `<span class="pill d">${esc(l.target)}</span>` : ''}<span class="pill d">${esc(l.district)}</span><span class="pill">${esc(slotText(l))}</span></li>`).join('');
   $('#lecEmpty').classList.toggle('hidden', s.lectures.length > 0);
   return s;
 }
