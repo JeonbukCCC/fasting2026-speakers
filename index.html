@@ -256,6 +256,7 @@ document.querySelectorAll('[data-districts]').forEach(el => {
 document.querySelectorAll('[data-lecture-fields]').forEach(el => {
   el.innerHTML = `
     <label class="field"><span>제목 <small>가제목도 괜찮아요</small></span><input type="text" name="title" maxlength="100" placeholder="선택특강 제목"></label>
+    <label class="field"><span>강의 설명 <small>선택 · 어떤 내용인지 두세 줄로 간단히</small></span><textarea name="desc" rows="3" maxlength="300" placeholder="예: 금식의 성경적 의미와 실제 방법을 함께 나눕니다."></textarea></label>
     <span class="sub">강의 형태</span>
     <div class="choices">${radios('mode', Object.entries(MODES).map(([k, v]) => [k, `<span class="t">${k}</span>`, v]))}</div>`;
 });
@@ -323,7 +324,7 @@ function updateApply() {
 function formData(f) {
   const v = n => (f.elements[n] && f.elements[n].value || '').trim();
   return {
-    district: v('district'), name: v('name'), phone: v('phone'), title: v('title'), mode: v('mode'), ppt: v('ppt'), handout: v('handout'), help: v('help'),
+    district: v('district'), name: v('name'), phone: v('phone'), title: v('title'), desc: v('desc'), mode: v('mode'), ppt: v('ppt'), handout: v('handout'), help: v('help'),
   };
 }
 
@@ -366,7 +367,7 @@ $('#applyForm').addEventListener('submit', async e => {
   $('#doneTitle').textContent = r.updated ? '신청 내용이 수정되었습니다' : '신청이 완료되었습니다';
   $('#doneList').innerHTML = [
     ['지구', d.district], ['이름', d.name], ['연락처', d.phone],
-    ['제목', d.title], ['형태', d.mode], ['정원', '20명'], ['PPT', d.ppt], ['강의안', d.handout], ['도움 필요', d.help || '없음'],
+    ['제목', d.title], ['설명', d.desc || '없음'], ['형태', d.mode], ['정원', '20명'], ['PPT', d.ppt], ['강의안', d.handout], ['도움 필요', d.help || '없음'],
   ].map(([k, v]) => `<dt>${k}</dt><dd>${esc(v)}</dd>`).join('');
   f.classList.add('hidden');
   $('#doneCard').classList.remove('hidden');
@@ -375,7 +376,7 @@ $('#applyForm').addEventListener('submit', async e => {
 
 $('#againBtn').addEventListener('click', () => {
   const f = $('#applyForm');
-  ['title', 'help'].forEach(n => f.elements[n].value = '');
+  ['title', 'desc', 'help'].forEach(n => f.elements[n].value = '');
   f.querySelectorAll('input[name=mode], input[name=ppt], input[name=handout]').forEach(i => i.checked = false);
   $('#doneCard').classList.add('hidden');
   f.classList.remove('hidden');
@@ -420,6 +421,7 @@ $('#mineList').addEventListener('change', e => {
   f.classList.toggle('hidden', !!lock);
   if (lock) return;
   f.elements.title.value = l.title;
+  f.elements.desc.value = l.desc || '';
   f.elements.help.value = l.help || '';
   ['mode', 'ppt', 'handout'].forEach(n => f.querySelectorAll(`input[name=${n}]`).forEach(i => i.checked = i.value === l[n]));
   showMsg(f, ''); $('#editOk').classList.add('hidden');
@@ -431,11 +433,11 @@ $('#editForm').addEventListener('submit', async e => {
   const err = checkLecture(d);
   if (err) return showMsg(f, err);
   const row = Number(($('#mineList input:checked') || {}).value);
-  const body = { action: 'edit', row, name: mine.name, phone: mine.phone, title: d.title, mode: d.mode, ppt: d.ppt, handout: d.handout, help: d.help };
+  const body = { action: 'edit', row, name: mine.name, phone: mine.phone, title: d.title, desc: d.desc, mode: d.mode, ppt: d.ppt, handout: d.handout, help: d.help };
   const r = await busy(f.querySelector('button[type=submit]'), '저장 중…', () => DEMO ? { ok: true } : apiPost(body));
   if (!r.ok) return showMsg(f, r.error || '수정 중 문제가 생겼습니다.');
   showMsg(f, '');
-  Object.assign(mine.lectures.find(x => x.row === row), { title: d.title, mode: d.mode, ppt: d.ppt, handout: d.handout, help: d.help });
+  Object.assign(mine.lectures.find(x => x.row === row), { title: d.title, desc: d.desc, mode: d.mode, ppt: d.ppt, handout: d.handout, help: d.help });
   renderMine(row);
   const ok = $('#editOk');
   ok.textContent = '수정했습니다: ' + d.title; ok.classList.remove('hidden');
